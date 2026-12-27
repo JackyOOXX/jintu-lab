@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>燼途｜技能電路盤測試場</title>
+<meta name="claude:search" content="刷寶動作遊戲的技能組裝機制測試場：在 5×5 電路盤上擺放改形、增幅、觸發零件，順序和位置決定招式，然後在滿場怪物的暗色戰場上即時試打。像流亡黯道、火炬之光類的 ARPG Build 實驗場，可用手機虛擬搖桿或鍵盤滑鼠操作。">
+<style>
+html,body{margin:0;height:100%;background:#0b0a0f;color:#ddd;font-family:"Microsoft JhengHei","PingFang TC",sans-serif;overflow:hidden;user-select:none}
+body{display:flex}
+#wrap{flex:1;position:relative}
+#game{width:100%;height:100%;display:block;cursor:crosshair}
+#hud{position:absolute;left:10px;top:8px;font-size:13px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
+#hud b{color:#ffd27a}
+#pauseTag{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:34px;color:#fff8;display:none;pointer-events:none}
+#side{width:410px;background:#15131c;border-left:1px solid #2c2838;padding:10px 12px;box-sizing:border-box;overflow-y:auto;font-size:13px}
+h3{margin:8px 0 6px;font-size:14px;color:#ffcf8a;font-weight:normal;border-bottom:1px solid #2c2838;padding-bottom:3px}
+#boardCv{display:block;margin:4px auto;cursor:pointer}
+.pal{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+.pal button{border:1px solid #444;background:#221f2b;color:#ddd;padding:4px 8px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:13px}
+.pal button.shape{border-color:#b8782a}.pal button.amp{border-color:#3a78b8}.pal button.trig{border-color:#8a4ac0}
+.pal button.sel{background:#4a3a20;color:#fff;box-shadow:0 0 0 2px #ffcf8a}
+.row{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0}
+.row button{background:#262233;border:1px solid #3c3650;color:#ccc;padding:4px 8px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:12px}
+.row button:hover,.pal button:hover{background:#332d44}
+#info{min-height:38px;background:#0e0d13;border:1px solid #2c2838;padding:6px;border-radius:5px;color:#bbb;line-height:1.5}
+#summary{background:#0e0d13;border:1px solid #2c2838;padding:6px;border-radius:5px;line-height:1.65;white-space:pre-wrap}
+#results{background:#0e0d13;border:1px solid #2c2838;padding:6px;border-radius:5px;line-height:1.6;max-height:150px;overflow-y:auto}
+#game{touch-action:none}
+#mobBtn,#closeBtn,#delBtn{display:none}
+body.mob #side{position:fixed;inset:0;width:auto;z-index:5;display:none;padding-bottom:40px;font-size:14px;border:0}
+body.mob.open #side{display:block}
+body.mob #mobBtn{display:block;position:absolute;right:10px;top:10px;z-index:3;background:#4a3a20;color:#fff;border:1px solid #ffcf8a;border-radius:8px;padding:10px 14px;font:inherit;font-size:15px}
+body.mob #closeBtn{display:block;width:100%;margin:6px 0 10px;background:#4a3a20;color:#fff;border:1px solid #ffcf8a;border-radius:8px;padding:11px;font:inherit;font-size:15px}
+body.mob #delBtn{display:inline-block}
+body.mob .pal button{padding:9px 12px;font-size:15px}
+body.mob .row button{padding:9px 10px;font-size:13px}
+body.mob #boardCv{width:100%;max-width:340px;height:auto;touch-action:none}
+body.mob .deskOnly{display:none}
+body:not(.mob) .mobOnly{display:none}
+label{display:flex;align-items:center;gap:6px;margin:3px 0}
+input[type=range]{flex:1}
+.tip{color:#888;font-size:12px;line-height:1.5}
+</style></head><body>
+<div id="wrap"><canvas id="game"></canvas><button id="mobBtn">⚙ 電路盤</button><div id="hud"></div><div id="pauseTag">暫停（空白鍵繼續）</div></div>
+<div id="side">
+  <button id="closeBtn">回戰場 ▶</button>
+  <h3>技能電路盤（訊號從左邊的「核心」往右流）</h3>
+  <canvas id="boardCv" width="340" height="340"></canvas>
+  <div class="tip"><span class="deskOnly">選零件 → 點格子放下　｜　點已放的零件 / 滾輪＝轉方向　｜　右鍵＝拆掉</span><span class="mobOnly">選零件 → 點格子放下　｜　再點一次同一個零件＝轉方向　｜　選「✕ 拆除」再點格子＝拆掉</span><br>只有被訊號串起來的零件才有效（亮色＋編號），斷掉的變暗。</div>
+  <h3>零件</h3>
+  <div class="pal" id="palShape"></div>
+  <div class="pal" id="palAmp"></div>
+  <div class="pal" id="palTrig"><button id="delBtn" style="border-color:#a44">✕ 拆除</button></div>
+  <div id="info">滑到零件上看說明</div>
+  <h3>目前組出來的招式</h3>
+  <div id="summary"></div>
+  <h3>範例盤（看看順序和位置的差別）</h3>
+  <div class="row" id="presets"></div>
+  <div class="row"><button id="btnClear">清空零件</button><button id="btnReroll">重抽盤面詞綴</button><button id="btnNoAff">盤面詞綴全拿掉</button></div>
+  <h3>測試場設定</h3>
+  <label>怪物數量 <input type="range" id="sDen" min="20" max="400" value="150"><span id="vDen"></span></label>
+  <label>怪物血量 <input type="range" id="sHp" min="0.25" max="8" step="0.25" value="1"><span id="vHp"></span></label>
+  <div class="row"><button id="btnTest">▶ 20 秒固定場景測試（比較用）</button><button id="btnReset">清場</button></div>
+  <div id="results">固定場景測試：角色站中間、自動瞄最近的怪、怪物出生位置固定。換不同盤各跑一次，就能比較哪個排法強。</div>
+  <div class="tip" style="margin-top:6px"><span class="deskOnly">操作：WASD 移動，滑鼠在戰場上＝朝滑鼠方向施放，滑鼠移出戰場＝自動瞄最近的怪；空白鍵暫停。</span><span class="mobOnly">操作：在戰場上任何地方按住拖曳＝搖桿移動，招式自動瞄最近的怪；打開電路盤時遊戲暫停。</span><br>這是機制測試，角色無敵、畫面是暫代的。</div>
+</div>
+<script>
+'use strict';
+// ================= 零件定義 =================
+const PARTS={
+  multi:{name:'多重',cat:'shape',k:.6,desc:'【改形】扇形射出 3 發，每發 60% 傷害。'},
+  split:{name:'分裂',cat:'shape',k:.45,desc:'【改形】向四周放出 4 發，每發 45% 傷害。放在第一個＝繞身體一圈。'},
+  chain:{name:'連鎖',cat:'shape',k:1.4,desc:'【改形】1 發，自動追蹤「另一隻」最近的怪，140% 傷害（單體所以比較痛）。'},
+  pierce:{name:'穿透',cat:'shape',k:.7,desc:'【改形】1 發直線穿過 3 隻怪，每穿一隻都會觸發下一階段，70% 傷害。'},
+  orbit:{name:'環繞',cat:'shape',k:.4,desc:'【改形】1 發繞著出發點轉 2.5 秒，碰到就打（40%），每 0.3 秒最多觸發一次下一階段。放第一個＝繞著角色轉。'},
+  blast:{name:'爆炸',cat:'shape',k:.8,desc:'【改形】原地範圍爆炸 80% 傷害，下一階段從爆炸中心放出。'},
+  dmg:{name:'傷害',cat:'amp',desc:'【增幅】它「後面」所有階段傷害 ×1.5。放越前面影響越多。'},
+  count:{name:'數量',cat:'amp',desc:'【增幅】它後面所有階段發數 +1（爆炸則範圍 +25%）。'},
+  size:{name:'範圍',cat:'amp',desc:'【增幅】它後面所有階段彈體、環繞半徑、爆炸範圍 +50%。'},
+  fire:{name:'火化',cat:'amp',desc:'【增幅】它後面變成火：點燃，3 秒內再追加 100% 傷害。'},
+  ice:{name:'冰化',cat:'amp',desc:'【增幅】它後面變成冰：緩速 50%，持續 2 秒。'},
+  bolt:{name:'電化',cat:'amp',desc:'【增幅】它後面變成電：感電，3 秒內受到的傷害 +40%。'},
+  onkill:{name:'擊殺時',cat:'trig',desc:'【觸發】把它後面的零件拆成「另一招」：有怪被打死時，從屍體位置施放（冷卻 0.1 秒）。它前面的增幅會帶過去。'},
+  timer:{name:'每秒',cat:'trig',desc:'【觸發】把它後面的零件拆成「另一招」：每 1 秒自動從角色朝最近的怪施放。它前面的增幅會帶過去。'},
+};
+const CATCOL={shape:'#c8842e',amp:'#3f86c8',trig:'#9a55d0'};
+const ELEMCOL={phys:'#ffe0a0',fire:'#ff7a30',ice:'#80dcff',bolt:'#d0a8ff'};
+const ELEMNAME={phys:'物理',fire:'火',ice:'冰',bolt:'電'};
+const DX=[1,0,-1,0],DY=[0,1,0,-1];
+const BASE=20;
+
+// ================= 盤面 =================
+let board=[];
+function emptyBoard(){board=[];for(let y=0;y<5;y++){const r=[];for(let x=0;x<5;x++)r.push({part:null,dir:0,aff:null});board.push(r)}}
+function rerollAff(){
+  for(const r of board)for(const c of r)c.aff=null;
+  const free=[];for(let y=0;y<5;y++)for(let x=0;x<5;x++)if(!(x===0&&y===2)&&!(x===1&&y===2))free.push([x,y]);
+  for(let i=free.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[free[i],free[j]]=[free[j],free[i]]}
+  free.slice(0,3).forEach(([x,y])=>board[y][x].aff='x2');
+  free.slice(3,5).forEach(([x,y])=>{board[y][x].aff='block';board[y][x].part=null});
+}
+const isCore=(x,y)=>x===0&&y===2;
+
+let compiled=null;
+function compile(){
+  const path=[];let x=0,y=2,dir=0;const seen=new Set();
+  for(;;){x+=DX[dir];y+=DY[dir];if(x<0||y<0||x>4||y>4)break;const c=board[y][x];if(!c.part||c.aff==='block')break;
+    const key=y*5+x;if(seen.has(key))break;seen.add(key);path.push({x,y,part:c.part,dbl:c.aff==='x2'});dir=c.dir}
+  const mods={dmg:1,count:0,size:1,elem:'phys',ep:1};
+  const spells=[];let cur={trigger:'cast',dbl:false,stages:[],last:-9};spells.push(cur);
+  const finish=s=>{if(!s.stages.length)s.stages.push({type:'shot',dbl:false,mods:{...mods}})};
+  for(const p of path){const P=PARTS[p.part];
+    if(P.cat==='shape')cur.stages.push({type:p.part,dbl:p.dbl,mods:{...mods}});
+    else if(P.cat==='amp'){const d=p.dbl;
+      if(p.part==='dmg')mods.dmg*=d?2.25:1.5;else if(p.part==='count')mods.count+=d?2:1;else if(p.part==='size')mods.size*=d?2:1.5;
+      else{mods.elem=p.part;mods.ep=d?2:1}}
+    else{finish(cur);cur={trigger:p.part,dbl:p.dbl,stages:[],last:-9};spells.push(cur)}}
+  finish(cur);
+  // 找出沒作用的增幅：它後面（同一招或之後的觸發招）再也沒有改形
+  let wasted=0;for(let i=0;i<path.length;i++){if(PARTS[path[i].part].cat!=='amp')continue;
+    if(!path.slice(i+1).some(q=>PARTS[q.part].cat==='shape')&&!path.slice(i+1).some(q=>PARTS[q.part].cat==='trig'))wasted++}
+  const castInt=.35*(1+.05*path.length);
+  compiled={path,spells,castInt,onPath:seen,wasted};
+  renderSummary();
+  try{localStorage.setItem('jintu_board',JSON.stringify(board))}catch(_){}
+}
+function stageN(st){const m=st.mods,d=st.dbl?1:0;
+  switch(st.type){case 'shot':return 1+m.count;case 'multi':return 3+m.count+d;case 'split':return 4+m.count+d;case 'blast':return 1;default:return 1+m.count+d}}
+function stageText(st){const m=st.mods;const n=stageN(st);const k=st.type==='shot'?1:PARTS[st.type].k;const dm=(BASE*m.dmg*k*(st.dbl&&st.type!=='blast'?1.3:1)).toFixed(0);
+  const el=m.elem!=='phys'?`・${ELEMNAME[m.elem]}${m.ep>1?'×2':''}`:'';
+  const nm=st.type==='shot'?'單發':PARTS[st.type].name;
+  if(st.type==='blast')return `${nm}（半徑 ${(70*m.size*(1+.25*m.count)*(st.dbl?1.3:1)).toFixed(0)}，每隻 ${dm}${el}）`;
+  return `${nm} ${n} 發（每發 ${dm}${el}）`}
+function renderSummary(){
+  const c=compiled;let s='';
+  c.spells.forEach((sp,i)=>{
+    const head=sp.trigger==='cast'?`主招（每 ${c.castInt.toFixed(2)} 秒施放一次）`:sp.trigger==='onkill'?`擊殺時（冷卻 ${sp.dbl?0.05:0.1} 秒）`:`每 ${sp.dbl?0.5:1} 秒自動`;
+    s+=`<b style="color:${i?'#c9a0ff':'#ffd27a'}">${head}</b>\n　`+sp.stages.map((st,k)=>(k?'→ 命中後 ':'')+stageText(st)).join('\n　')+'\n';
+  });
+  if(c.wasted)s+=`<span style="color:#ff7a7a">⚠ 有 ${c.wasted} 個增幅放在最後，後面沒有改形可以吃到，沒作用</span>
+`;
+  s+=`<span style="color:#888">串起來的零件：${c.path.length} 個（每多 1 個，主招施放慢 5%）</span>`;
+  document.getElementById('summary').innerHTML=s;
+}
+
+// ================= 盤面畫面與操作 =================
+const bcv=document.getElementById('boardCv'),bx=bcv.getContext('2d');
+const CS=62,BO=15;
+let selPart='multi',hoverCell=null;
+function drawBoard(){
+  bx.clearRect(0,0,340,340);
+  const c=compiled,order=new Map();c.path.forEach((p,i)=>order.set(p.y*5+p.x,i+1));
+  for(let y=0;y<5;y++)for(let x=0;x<5;x++){
+    const px=BO+x*CS,py=BO+y*CS,cell=board[y][x];
+    bx.fillStyle=cell.aff==='block'?'#0a090d':'#1d1a26';bx.fillRect(px+2,py+2,CS-4,CS-4);
+    if(cell.aff==='x2'){bx.strokeStyle='#e0b040';bx.lineWidth=2;bx.strokeRect(px+3,py+3,CS-6,CS-6);bx.fillStyle='#e0b040';bx.font='11px sans-serif';bx.fillText('×2',px+CS-20,py+CS-7)}
+    if(cell.aff==='block'){bx.strokeStyle='#3a3440';bx.lineWidth=2;bx.beginPath();bx.moveTo(px+14,py+14);bx.lineTo(px+CS-14,py+CS-14);bx.moveTo(px+CS-14,py+14);bx.lineTo(px+14,py+CS-14);bx.stroke()}
+    if(hoverCell&&hoverCell[0]===x&&hoverCell[1]===y&&!isCore(x,y)){bx.strokeStyle='#fff6';bx.lineWidth=1;bx.strokeRect(px+1.5,py+1.5,CS-3,CS-3)}
+  }
+  // 路徑線
+  bx.strokeStyle='#ffcf8a88';bx.lineWidth=3;bx.beginPath();bx.moveTo(BO+CS/2,BO+2*CS+CS/2);
+  for(const p of c.path)bx.lineTo(BO+p.x*CS+CS/2,BO+p.y*CS+CS/2);bx.stroke();
+  // 核心
+  {const px=BO,py=BO+2*CS;const g=bx.createRadialGradient(px+CS/2,py+CS/2,2,px+CS/2,py+CS/2,26);g.addColorStop(0,'#fff2c0');g.addColorStop(.5,'#ff9a30');g.addColorStop(1,'#ff9a3000');
+    bx.fillStyle=g;bx.beginPath();bx.arc(px+CS/2,py+CS/2,26,0,7);bx.fill();bx.fillStyle='#000';bx.font='bold 12px sans-serif';bx.textAlign='center';bx.fillText('核心',px+CS/2,py+CS/2+4);drawArrow(px,py,0,'#fff')}
+  for(let y=0;y<5;y++)for(let x=0;x<5;x++){const cell=board[y][x];if(!cell.part)continue;
+    const px=BO+x*CS,py=BO+y*CS,P=PARTS[cell.part],on=order.get(y*5+x);
+    bx.globalAlpha=on?1:.35;
+    bx.fillStyle=CATCOL[P.cat];roundRect(px+7,py+7,CS-14,CS-14,7);bx.fill();
+    bx.fillStyle='#fff';bx.font='bold 13px "Microsoft JhengHei",sans-serif';bx.textAlign='center';bx.fillText(P.name,px+CS/2,py+CS/2+5);
+    drawArrow(px,py,cell.dir,'#fff');
+    if(on){bx.fillStyle='#000a';bx.beginPath();bx.arc(px+12,py+12,8,0,7);bx.fill();bx.fillStyle='#ffd27a';bx.font='bold 10px sans-serif';bx.fillText(on,px+12,py+15.5)}
+    bx.globalAlpha=1}
+  bx.textAlign='left';
+}
+function roundRect(x,y,w,h,r){bx.beginPath();bx.moveTo(x+r,y);bx.arcTo(x+w,y,x+w,y+h,r);bx.arcTo(x+w,y+h,x,y+h,r);bx.arcTo(x,y+h,x,y,r);bx.arcTo(x,y,x+w,y,r);bx.closePath()}
+function drawArrow(px,py,dir,col){const cx_=px+CS/2+DX[dir]*(CS/2-4),cy_=py+CS/2+DY[dir]*(CS/2-4);const a=Math.atan2(DY[dir],DX[dir]);
+  bx.fillStyle=col;bx.beginPath();bx.moveTo(cx_+Math.cos(a)*4,cy_+Math.sin(a)*4);bx.lineTo(cx_+Math.cos(a+2.3)*8,cy_+Math.sin(a+2.3)*8);bx.lineTo(cx_+Math.cos(a-2.3)*8,cy_+Math.sin(a-2.3)*8);bx.fill()}
+function cellAt(e){const r=bcv.getBoundingClientRect(),k=340/r.width;const x=Math.floor(((e.clientX-r.left)*k-BO)/CS),y=Math.floor(((e.clientY-r.top)*k-BO)/CS);return x>=0&&y>=0&&x<5&&y<5?[x,y]:null}
+function autoDir(x,y){ // 預設方向：指向還沒被佔的鄰格，優先右
+  for(const d of [0,1,3,2]){const nx=x+DX[d],ny=y+DY[d];if(nx<0||ny<0||nx>4||ny>4||isCore(nx,ny))continue;const c=board[ny][nx];if(c.aff==='block')continue;if(!c.part)return d}
+  return 0}
+bcv.addEventListener('pointerdown',e=>{const c=cellAt(e);if(!c||isCore(...c))return;const [x,y]=c,cell=board[y][x];if(cell.aff==='block')return;
+  if(e.pointerType!=='mouse'){hoverCell=c;showCellInfo(c)}
+  if(e.button===2||selPart==='__del'){cell.part=null}else if(cell.part&&cell.part===selPart){cell.dir=(cell.dir+1)%4}else{cell.part=selPart;cell.dir=autoDir(x,y)}
+  compile();drawBoard()});
+bcv.addEventListener('contextmenu',e=>e.preventDefault());
+bcv.addEventListener('wheel',e=>{const c=cellAt(e);if(!c)return;const cell=board[c[1]][c[0]];if(!cell.part)return;e.preventDefault();cell.dir=(cell.dir+(e.deltaY>0?1:3))%4;compile();drawBoard()},{passive:false});
+bcv.addEventListener('mousemove',e=>{hoverCell=cellAt(e);showCellInfo(hoverCell);drawBoard()});
+function showCellInfo(hc){const info=document.getElementById('info');
+  if(hc){const [x,y]=hc,cell=board[y][x];
+    if(isCore(x,y))info.textContent='核心：訊號從這裡往右出發，沿著每個零件的箭頭方向一路走下去。';
+    else if(cell.aff==='block')info.textContent='封鎖格：不能放零件。';
+    else if(cell.part)info.textContent=PARTS[cell.part].desc+(cell.aff==='x2'?'　〔×2 格：效果加倍〕':'');
+    else info.textContent=cell.aff==='x2'?'×2 格：放在這裡的零件效果加倍（改形 +1 發且傷害 ×1.3、增幅效果加倍、觸發頻率加倍）。':'空格'}}
+bcv.addEventListener('mouseleave',()=>{hoverCell=null;drawBoard()});
+
+function buildPalette(){
+  const map={shape:'palShape',amp:'palAmp',trig:'palTrig'};
+  for(const [id,P] of Object.entries(PARTS)){const b=document.createElement('button');b.textContent=P.name;b.className=P.cat+(id===selPart?' sel':'');b.dataset.id=id;
+    b.onclick=()=>{selPart=id;document.getElementById('info').textContent=P.desc;document.querySelectorAll('.pal button').forEach(x=>x.classList.toggle('sel',x.dataset.id===id))};
+    b.onmouseenter=()=>document.getElementById('info').textContent=P.desc;
+    const host=document.getElementById(map[P.cat]);host.insertBefore(b,host.querySelector('#delBtn'))}
+  const d=document.getElementById('delBtn');d.dataset.id='__del';d.onclick=()=>{selPart='__del';document.getElementById('info').textContent='拆除模式：點盤上的零件把它拿掉。';document.querySelectorAll('.pal button').forEach(x=>x.classList.toggle('sel',x.dataset.id==='__del'))};
+}
+const PRESETS=[
+  ['多重→分裂',[[1,2,'multi',0],[2,2,'split',0]]],
+  ['分裂→多重',[[1,2,'split',0],[2,2,'multi',0]]],
+  ['傷害放前面',[[1,2,'dmg',0],[2,2,'dmg',0],[3,2,'multi',0],[4,2,'split',0]]],
+  ['傷害夾中間',[[1,2,'multi',0],[2,2,'dmg',0],[3,2,'dmg',0],[4,2,'split',0]]],
+  ['連鎖三連→擊殺爆炸',[[1,2,'chain',0],[2,2,'chain',0],[3,2,'chain',0],[4,2,'onkill',1],[4,3,'fire',2],[3,3,'blast',2]]],
+  ['冰環繞＋每秒穿透',[[1,2,'ice',0],[2,2,'orbit',0],[3,2,'size',0],[4,2,'timer',1],[4,3,'bolt',2],[3,3,'pierce',2],[2,3,'split',2]]],
+  ['擊殺連環爆',[[1,2,'pierce',0],[2,2,'onkill',0],[3,2,'count',0],[4,2,'blast',1],[4,3,'split',2]]],
+  ['彈幕爆量',[[1,2,'count',0],[2,2,'multi',0],[3,2,'split',0],[4,2,'split',1]]],
+];
+function loadPreset(list){for(const r of board)for(const c of r){c.part=null;c.aff=null}for(const [x,y,p,d] of list){board[y][x].part=p;board[y][x].dir=d}compile();drawBoard();resetField()}
+
+// ================= 戰場 =================
+const cv=document.getElementById('game'),cx=cv.getContext('2d');
+let W=800,H=600,VS=1,DPR=1;
+function resize(){document.body.classList.toggle('mob',matchMedia('(pointer:coarse)').matches||innerWidth<820);const cw=cv.clientWidth,ch=cv.clientHeight;VS=Math.min(1,Math.min(cw,ch)/620);DPR=Math.min(2,window.devicePixelRatio||1);
+  cv.width=Math.round(cw*DPR);cv.height=Math.round(ch*DPR);W=cw/VS;H=ch/VS;cx.setTransform(VS*DPR,0,0,VS*DPR,0,0)}
+window.addEventListener('resize',resize);
+const player={x:400,y:300,r:12};
+let zaps=[],enemies=[],projs=[],parts=[],rings=[],time=0,paused=false,nextCast=0,eid=1;
+let kills=0,mouse={x:0,y:0,in:false};const keys={};
+let density=150,hpMul=1;
+const dmgB=new Float32Array(30),killB=new Float32Array(30);let bIdx=0,bT=0;
+let test=null; // 固定場景測試
+let rngState=1;function srand(s){rngState=s>>>0||1}
+function srnd(){rngState^=rngState<<13;rngState>>>=0;rngState^=rngState>>>17;rngState^=rngState<<5;rngState>>>=0;return rngState/4294967296}
+const ETYPES=[{hp:60,r:11,spd:55,col:'#9a3a3a',w:6},{hp:30,r:8,spd:105,col:'#b0722a',w:3},{hp:320,r:19,spd:34,col:'#6a2c58',w:1}];
+function spawnEnemy(rand){
+  let t=rand()*10,type=t<6?0:t<9?1:2;const T=ETYPES[type];
+  const side=rand()*4|0,u=rand();let x,y;const m=30;
+  if(side===0){x=-m;y=u*H}else if(side===1){x=W+m;y=u*H}else if(side===2){x=u*W;y=-m}else{x=u*W;y=H+m}
+  const hp=T.hp*hpMul;enemies.push({id:eid++,x,y,hp,max:hp,r:T.r,spd:T.spd*(0.85+rand()*.3),col:T.col,type,slowT:0,shockT:0,shockA:0,ignT:0,ignD:0,dead:false});
+}
+// 空間雜湊
+const HC=64;let hcols=0,hrows=0,buckets=[];
+function rebuildHash(){hcols=Math.ceil((W+200)/HC);hrows=Math.ceil((H+200)/HC);const n=hcols*hrows;if(buckets.length<n)for(let i=buckets.length;i<n;i++)buckets.push([]);for(let i=0;i<n;i++)buckets[i].length=0;
+  for(const e of enemies){if(e.dead)continue;const cx_=Math.min(hcols-1,Math.max(0,((e.x+100)/HC)|0)),cy_=Math.min(hrows-1,Math.max(0,((e.y+100)/HC)|0));buckets[cy_*hcols+cx_].push(e)}}
+function query(x,y,r,fn){const x0=Math.max(0,((x-r+100)/HC)|0),x1=Math.min(hcols-1,((x+r+100)/HC)|0),y0=Math.max(0,((y-r+100)/HC)|0),y1=Math.min(hrows-1,((y+r+100)/HC)|0);
+  for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){const b=buckets[j*hcols+i];for(let k=0;k<b.length;k++)if(fn(b[k])===false)return}}
+function nearest(x,y,n,excl,maxR=99999){const L=[];for(const e of enemies){if(e.dead||e===excl)continue;const d=(e.x-x)**2+(e.y-y)**2;if(d>maxR*maxR)continue;L.push([d,e])}L.sort((a,b)=>a[0]-b[0]);return L.slice(0,n).map(a=>a[1])}
+
+const MAXP=3000;
+function addProj(o){if(projs.length>=MAXP)return;projs.push(o)}
+function emit(sp,k,ox,oy,ang,excl,followPlayer){
+  const st=sp.stages[k];if(!st)return;const m=st.mods,d=st.dbl?1:0,n=stageN(st);
+  const k_=st.type==='shot'?1:PARTS[st.type].k;const dmg=BASE*m.dmg*k_*(d&&st.type!=='blast'?1.3:1);
+  const base={sp,k,dmg,elem:m.elem,ep:m.ep,r:5*m.size,hit:excl?[excl.id]:[],life:1.3,col:ELEMCOL[m.elem]};
+  const shoot=(a,extra)=>{const spd=extra&&extra.spd||520;addProj(Object.assign({x:ox,y:oy,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,kind:'line',pierce:0},base,{hit:base.hit.slice()},extra))};
+  switch(st.type){
+    case 'shot':case 'multi':{const sp_=st.type==='multi'?.24:.12;for(let i=0;i<n;i++)shoot(ang+(i-(n-1)/2)*sp_);break}
+    case 'split':for(let i=0;i<n;i++)shoot(ang+i*Math.PI*2/n+Math.PI/n*(k?1:0));break;
+    case 'pierce':for(let i=0;i<n;i++)shoot(ang+(i-(n-1)/2)*.1,{pierce:3,spd:620});break;
+    case 'chain':{const T=nearest(ox,oy,n,excl,450);for(let i=0;i<n;i++){const t=T[i];if(t&&k>0)zaps.push({x1:ox,y1:oy,x2:t.x,y2:t.y,t:0,col:ELEMCOL[m.elem]});const a=t?Math.atan2(t.y-oy,t.x-ox):ang+(i-(n-1)/2)*.3;shoot(a,{kind:'home',target:t||null,spd:600})}break}
+    case 'orbit':for(let i=0;i<n;i++){addProj(Object.assign({},base,{hit:[],kind:'orbit',cx:ox,cy:oy,follow:!!followPlayer,oa:ang+i*Math.PI*2/n,orad:70*m.size,x:ox,y:oy,life:2.5,cd:new Map(),nextT:0,r:7*m.size}))}break;
+    case 'blast':{const R=70*m.size*(1+.25*m.count)*(d?1.3:1);rings.push({x:ox,y:oy,r:R,t:0,col:ELEMCOL[m.elem]});
+      const hitList=[];query(ox,oy,R+20,e=>{if(!e.dead&&(e.x-ox)**2+(e.y-oy)**2<(R+e.r)**2)hitList.push(e)});
+      for(const e of hitList)damage(e,dmg,m.elem,m.ep);
+      emit(sp,k+1,ox,oy,ang,null,false);break}
+  }
+}
+function castSpell(sp,ox,oy,ang,excl,follow){emit(sp,0,ox,oy,ang,excl,follow)}
+function damage(e,d,elem,ep){if(e.dead)return;if(e.shockT>0)d*=1+e.shockA;e.hp-=d;e.flash=.08;dmgB[bIdx]+=d;if(test)testDmg+=d;
+  if(elem==='fire'){e.ignT=3;e.ignD=Math.max(e.ignD,d*ep/3)}else if(elem==='ice'){e.slowT=2*ep}else if(elem==='bolt'){e.shockT=3;e.shockA=.4*ep}
+  if(parts.length<2500)for(let i=0;i<2;i++){const a=Math.random()*6.28,s=60+Math.random()*120;parts.push({x:e.x,y:e.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:.25,col:ELEMCOL[elem]})}
+  if(e.hp<=0)kill(e)}
+function kill(e){e.dead=true;kills++;killB[bIdx]++;
+  if(parts.length<2500)for(let i=0;i<7;i++){const a=Math.random()*6.28,s=40+Math.random()*160;parts.push({x:e.x,y:e.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:.45,col:'#ff5a4a'})}
+  for(const sp of compiled.spells){if(sp.trigger!=='onkill')continue;const cd=sp.dbl?.05:.1;if(time-sp.last<cd)continue;sp.last=time;
+    const t=nearest(e.x,e.y,1,e)[0];const a=t?Math.atan2(t.y-e.y,t.x-e.x):Math.random()*6.28;castSpell(sp,e.x,e.y,a,e,false)}}
+
+function update(dt){
+  time+=dt;
+  if(test){test.t+=dt;if(test.t>=20){finishTest();}}
+  // 玩家
+  if(!test){let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0),my=(keys.KeyS?1:0)-(keys.KeyW?1:0);if(joy.on&&(joy.dx||joy.dy)){mx=joy.dx;my=joy.dy}const l=Math.max(1,Math.hypot(mx,my));player.x=Math.max(15,Math.min(W-15,player.x+mx/l*240*dt));player.y=Math.max(15,Math.min(H-15,player.y+my/l*240*dt))}
+  // 生怪
+  const alive=enemies.length;const rand=test?srnd:Math.random;
+  let want=Math.min(density-alive,Math.ceil(60*dt));for(let i=0;i<want;i++)spawnEnemy(rand);
+  rebuildHash();
+  // 怪物
+  for(const e of enemies){if(e.dead)continue;
+    if(e.ignT>0){e.ignT-=dt;const d=e.ignD*dt;e.hp-=d;dmgB[bIdx]+=d;if(test)testDmg+=d;if(e.ignT<=0)e.ignD=0;if(e.hp<=0){kill(e);continue}}
+    if(e.flash>0)e.flash-=dt;if(e.slowT>0)e.slowT-=dt;if(e.shockT>0)e.shockT-=dt;
+    const dx=player.x-e.x,dy=player.y-e.y,dl=Math.hypot(dx,dy)||1;const s=e.spd*(e.slowT>0?.5:1);
+    if(dl>player.r+e.r){e.x+=dx/dl*s*dt;e.y+=dy/dl*s*dt}
+    query(e.x,e.y,e.r+20,o=>{if(o===e||o.dead)return;const ox=e.x-o.x,oy=e.y-o.y,d2=ox*ox+oy*oy,rr=e.r+o.r;if(d2<rr*rr&&d2>.01){const d=Math.sqrt(d2),p=(rr-d)*.5;e.x+=ox/d*p;e.y+=oy/d*p}})}
+  // 主招
+  const main=compiled.spells[0];
+  if(time>=nextCast){let a=null;
+    if(mouse.in&&!test)a=Math.atan2(mouse.y-player.y,mouse.x-player.x);else{const t=nearest(player.x,player.y,1,null)[0];if(t)a=Math.atan2(t.y-player.y,t.x-player.x)}
+    if(a!==null){castSpell(main,player.x,player.y,a,null,true);nextCast=time+compiled.castInt}}
+  for(const sp of compiled.spells){if(sp.trigger!=='timer')continue;const per=sp.dbl?.5:1;if(time-sp.last>=per){const t=nearest(player.x,player.y,1,null)[0];if(t){sp.last=time;castSpell(sp,player.x,player.y,Math.atan2(t.y-player.y,t.x-player.x),null,true)}}}
+  // 投射物
+  for(let i=0;i<projs.length;i++){const p=projs[i];if(p.dead)continue;p.life-=dt;if(p.hx===undefined){p.hx=[p.x,p.x,p.x,p.x];p.hy=[p.y,p.y,p.y,p.y]}p.hx.push(p.x);p.hy.push(p.y);p.tx=p.hx.shift();p.ty=p.hy.shift();if(p.life<=0){p.dead=true;continue}
+    if(p.kind==='orbit'){if(p.follow){p.cx=player.x;p.cy=player.y}p.oa+=4*dt;p.x=p.cx+Math.cos(p.oa)*p.orad;p.y=p.cy+Math.sin(p.oa)*p.orad;
+      query(p.x,p.y,p.r+25,e=>{if(e.dead)return;if((e.x-p.x)**2+(e.y-p.y)**2>(e.r+p.r)**2)return;const last=p.cd.get(e.id);if(last!==undefined&&time-last<.4)return;p.cd.set(e.id,time);
+        damage(e,p.dmg,p.elem,p.ep);if(time>=p.nextT&&p.sp.stages[p.k+1]){p.nextT=time+.3;emit(p.sp,p.k+1,e.x,e.y,p.oa+1.57,e,false)}});continue}
+    if(p.kind==='home'){if(p.target&&!p.target.dead){const a=Math.atan2(p.target.y-p.y,p.target.x-p.x),cur=Math.atan2(p.vy,p.vx);let da=a-cur;while(da>Math.PI)da-=6.283;while(da<-Math.PI)da+=6.283;const na=cur+Math.max(-9*dt,Math.min(9*dt,da));p.vx=Math.cos(na)*600;p.vy=Math.sin(na)*600}}
+    p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if(p.x<-60||p.y<-60||p.x>W+60||p.y>H+60){p.dead=true;continue}
+    let hitE=null;query(p.x,p.y,p.r+22,e=>{if(e.dead||p.hit.includes(e.id))return;if((e.x-p.x)**2+(e.y-p.y)**2<(e.r+p.r)**2){hitE=e;return false}});
+    if(hitE){p.hit.push(hitE.id);const hx=hitE.x,hy=hitE.y;damage(hitE,p.dmg,p.elem,p.ep);emit(p.sp,p.k+1,hx,hy,Math.atan2(p.vy,p.vx),hitE,false);
+      if(p.pierce>0)p.pierce--;else p.dead=true}}
+  // 收拾
+  if(projs.some(p=>p.dead))projs=projs.filter(p=>!p.dead);
+  enemies=enemies.filter(e=>!e.dead);
+  for(const q of parts){q.t-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.9;q.vy*=.9}parts=parts.filter(q=>q.t>0);
+  for(const r of rings)r.t+=dt;rings=rings.filter(r=>r.t<.3);for(const z of zaps)z.t+=dt;zaps=zaps.filter(z=>z.t<.18);if(rings.length>300)rings.splice(0,rings.length-300);if(zaps.length>300)zaps.splice(0,zaps.length-300);
+  bT+=dt;if(bT>=.1){bT-=.1;bIdx=(bIdx+1)%30;dmgB[bIdx]=0;killB[bIdx]=0}
+}
+function sumB(b){let s=0;for(let i=0;i<30;i++)if(i!==bIdx)s+=b[i];return s/2.9}
+
+function draw(){
+  cx.globalCompositeOperation='source-over';cx.fillStyle='#0d0c12';cx.fillRect(0,0,W,H);
+  cx.strokeStyle='#17151f';cx.lineWidth=1;cx.beginPath();for(let x=0;x<W;x+=48){cx.moveTo(x,0);cx.lineTo(x,H)}for(let y=0;y<H;y+=48){cx.moveTo(0,y);cx.lineTo(W,y)}cx.stroke();
+  // 怪
+  for(const e of enemies){cx.fillStyle=e.flash>0?'#fff4e0':e.slowT>0?'#3a6a8a':e.col;cx.beginPath();cx.arc(e.x,e.y,e.r,0,6.283);cx.fill();
+    if(e.ignT>0){cx.strokeStyle='#ff7a30';cx.lineWidth=2;cx.stroke()}else if(e.shockT>0){cx.strokeStyle='#d0a8ff';cx.lineWidth=2;cx.stroke()}
+    if(e.type===2||e.hp<e.max*.999&&e.max>100){cx.fillStyle='#000';cx.fillRect(e.x-e.r,e.y-e.r-7,e.r*2,3);cx.fillStyle='#e04040';cx.fillRect(e.x-e.r,e.y-e.r-7,e.r*2*Math.max(0,e.hp/e.max),3)}}
+  // 角色
+  cx.fillStyle='#e8e0c8';cx.beginPath();cx.arc(player.x,player.y,player.r,0,6.283);cx.fill();cx.strokeStyle='#ffcf8a';cx.lineWidth=2;cx.stroke();
+  // 發光層
+  cx.globalCompositeOperation='lighter';
+  for(const r of rings){const a=1-r.t/.3;cx.strokeStyle=r.col;cx.globalAlpha=a;cx.lineWidth=6*a+1;cx.beginPath();cx.arc(r.x,r.y,r.r*(.6+.4*r.t/.3),0,6.283);cx.stroke();cx.globalAlpha=a*.15;cx.fillStyle=r.col;cx.fill()}
+  cx.globalAlpha=1;
+  for(const z of zaps){cx.strokeStyle=z.col;cx.globalAlpha=1-z.t/.18;cx.lineWidth=2;cx.beginPath();cx.moveTo(z.x1,z.y1);const segs=5;for(let i=1;i<segs;i++){const f=i/segs;cx.lineTo(z.x1+(z.x2-z.x1)*f+(Math.random()-.5)*14,z.y1+(z.y2-z.y1)*f+(Math.random()-.5)*14)}cx.lineTo(z.x2,z.y2);cx.stroke()}
+  cx.globalAlpha=1;
+  cx.lineCap='round';for(const p of projs){if(p.tx===undefined)continue;cx.strokeStyle=p.col;cx.globalAlpha=.35;cx.lineWidth=p.r*1.2;cx.beginPath();cx.moveTo(p.tx,p.ty);cx.lineTo(p.x,p.y);cx.stroke()}cx.globalAlpha=1;
+  for(const p of projs){const sp=glowSprite(p.col,p.r);cx.drawImage(sp,p.x-sp.width/2,p.y-sp.height/2)}
+  for(const q of parts){cx.globalAlpha=Math.min(1,q.t*4);cx.fillStyle=q.col;cx.fillRect(q.x-1.5,q.y-1.5,3,3)}
+  cx.globalAlpha=1;cx.globalCompositeOperation='source-over';
+  if(joy.on){cx.strokeStyle='#ffffff40';cx.lineWidth=3;cx.beginPath();cx.arc(joy.ox,joy.oy,55,0,6.283);cx.stroke();cx.fillStyle='#ffcf8a80';cx.beginPath();cx.arc(joy.ox+joy.dx*55,joy.oy+joy.dy*55,22,0,6.283);cx.fill()}
+}
+delete window.__x;const glowCache=new Map();
+function glowSprite(col,r){const rq=Math.max(2,Math.round(r*2)/2),key=col+rq;let c=glowCache.get(key);if(c)return c;
+  const R=Math.ceil(rq*2.6);c=document.createElement('canvas');c.width=c.height=R*2;const g=c.getContext('2d');
+  const gr=g.createRadialGradient(R,R,0,R,R,R);gr.addColorStop(0,'#ffffff');gr.addColorStop(rq/R*.55,col);gr.addColorStop(rq/R,col+'aa');gr.addColorStop(rq/R*1.15,col+'40');gr.addColorStop(1,col+'00');
+  g.fillStyle=gr;g.fillRect(0,0,R*2,R*2);glowCache.set(key,c);return c}
+let fps=60,lastT=performance.now(),acc=0;
+function hud(){const h=document.getElementById('hud');
+  h.innerHTML=`每秒傷害 <b>${sumB(dmgB).toFixed(0)}</b>　每秒擊殺 <b>${sumB(killB).toFixed(1)}</b>　總擊殺 ${kills}<br>怪物 ${enemies.length}　投射物 ${projs.length}　FPS ${fps.toFixed(0)}`+(test?`<br><b style="color:#7fdc7f">固定場景測試中… ${Math.max(0,20-test.t).toFixed(1)} 秒</b>`:'')}
+const STEP=1/60;
+function frame(now){const dt=Math.min(.1,(now-lastT)/1000);lastT=now;fps=fps*.95+(1/Math.max(dt,.001))*.05;
+  if(!paused){acc+=dt;let n=0;while(acc>=STEP&&n<4){update(STEP);acc-=STEP;n++}if(n===4)acc=0}
+  draw();hud();requestAnimationFrame(frame)}
+
+function resetField(){enemies=[];projs=[];parts=[];rings=[];zaps=[];player.x=W/2;player.y=H/2;dmgB.fill(0);killB.fill(0);for(const sp of compiled.spells)sp.last=-9}
+function startTest(){resetField();srand(12345);kills=0;time=0;nextCast=0;compiled.spells.forEach(s=>s.last=-9);testDmg=0;test={t:0}}
+function finishTest(){const name=compiled.spells.map(sp=>sp.stages.map(s=>s.type==='shot'?'單發':PARTS[s.type].name).join('→')).join(' ｜ ');
+  const r=document.getElementById('results');if(!r.dataset.used){r.innerHTML='';r.dataset.used=1}
+  r.innerHTML=`<div>擊殺 <b style="color:#ffd27a">${kills}</b>　總傷 <b style="color:#ffd27a">${(testDmg/1000).toFixed(1)}k</b>　｜ ${name}</div>`+r.innerHTML;
+  window.__lastTest={kills,dmg:testDmg};test=null}
+let testDmg=0;
+
+// ================= 輸入 =================
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){paused=!paused;document.getElementById('pauseTag').style.display=paused?'block':'none';e.preventDefault()}});
+addEventListener('keyup',e=>keys[e.code]=false);
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse.x=(e.clientX-r.left)/VS;mouse.y=(e.clientY-r.top)/VS;mouse.in=true});
+const joy={on:false,id:null,ox:0,oy:0,x:0,y:0,dx:0,dy:0};
+cv.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;e.preventDefault();const r=cv.getBoundingClientRect();Object.assign(joy,{on:true,id:e.pointerId,ox:(e.clientX-r.left)/VS,oy:(e.clientY-r.top)/VS,dx:0,dy:0});joy.x=joy.ox;joy.y=joy.oy;try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',e=>{if(!joy.on||e.pointerId!==joy.id)return;const r=cv.getBoundingClientRect();joy.x=(e.clientX-r.left)/VS;joy.y=(e.clientY-r.top)/VS;
+  let dx=joy.x-joy.ox,dy=joy.y-joy.oy;const l=Math.hypot(dx,dy),M=55;if(l>M){joy.ox=joy.x-dx/l*M;joy.oy=joy.y-dy/l*M;dx=dx/l*M;dy=dy/l*M}joy.dx=dx/M;joy.dy=dy/M});
+const joyEnd=e=>{if(e.pointerId===joy.id){joy.on=false;joy.dx=joy.dy=0}};cv.addEventListener('pointerup',joyEnd);cv.addEventListener('pointercancel',joyEnd);
+const setOpen=o=>{document.body.classList.toggle('open',o);paused=o;document.getElementById('pauseTag').style.display='none';if(o){drawBoard()}};
+document.getElementById('mobBtn').onclick=()=>setOpen(true);document.getElementById('closeBtn').onclick=()=>setOpen(false);
+cv.addEventListener('mouseleave',()=>mouse.in=false);
+const sDen=document.getElementById('sDen'),sHp=document.getElementById('sHp');
+function syncS(){density=+sDen.value;hpMul=+sHp.value;document.getElementById('vDen').textContent=density;document.getElementById('vHp').textContent='×'+hpMul}
+sDen.oninput=syncS;sHp.oninput=syncS;
+document.getElementById('btnClear').onclick=()=>{for(const r of board)for(const c of r)c.part=null;compile();drawBoard()};
+document.getElementById('btnReroll').onclick=()=>{rerollAff();compile();drawBoard()};
+document.getElementById('btnNoAff').onclick=()=>{for(const r of board)for(const c of r)c.aff=null;compile();drawBoard()};
+document.getElementById('btnTest').onclick=()=>{testDmg=0;startTest()};
+document.getElementById('btnReset').onclick=()=>{resetField();kills=0};
+const pre=document.getElementById('presets');for(const [n,l] of PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>loadPreset(l);pre.appendChild(b)}
+
+// ================= 啟動 =================
+emptyBoard();
+try{const s=JSON.parse(localStorage.getItem('jintu_board')||'null');if(s&&s.length===5)board=s;else throw 0}catch(_){loadPresetSilent(PRESETS[0][1]);rerollAff();for(const [x,y,p,d] of PRESETS[0][1]){board[y][x].aff=null;board[y][x].part=p;board[y][x].dir=d}}
+function loadPresetSilent(list){for(const [x,y,p,d] of list){board[y][x].part=p;board[y][x].dir=d}}
+buildPalette();syncS();resize();compile();drawBoard();resetField();
+if(location.hash==='#selftest')selftest();else{requestAnimationFrame(frame);if(location.hash==='#stress')stress()}
+function stress(){ // 真實視窗實測：400 怪＋補滿 2500 顆投射物，量 5 秒的幀間隔
+  sDen.value=400;syncS();loadPreset(PRESETS[7][1]);const iv=[];let last=0,t0=0;
+  function fill(){const sp=compiled.spells[0];while(projs.length<2500){const a=Math.random()*6.28;addProj({sp,k:99,dmg:0,elem:['fire','ice','bolt','phys'][projs.length%4],ep:1,r:5,hit:[],life:3,col:ELEMCOL[['fire','ice','bolt','phys'][projs.length%4]],x:Math.random()*W,y:Math.random()*H,vx:Math.cos(a)*150,vy:Math.sin(a)*150,kind:'line',pierce:999})}}
+  function tick(now){fill();if(!t0)t0=now;if(last)iv.push(now-last);last=now;
+    if(now-t0<6000)requestAnimationFrame(tick);else{const L=iv.slice(30).sort((a,b)=>a-b);fetch('/r?'+encodeURIComponent(JSON.stringify({median:L[L.length>>1].toFixed(2),p95:L[(L.length*.95)|0].toFixed(2),p99:L[(L.length*.99)|0].toFixed(2),frames:L.length,W,H})))}}
+  setTimeout(()=>requestAnimationFrame(tick),1000)}
+function selftest(){ // 無頭自測：每個範例盤跑 20 秒固定場景＋量效能
+  const out={presets:[],perf:{}};const errs=[];
+  try{
+    for(const [n,l] of PRESETS){loadPreset(l);startTest();let ms=0,steps=0,maxP=0;
+      while(test&&steps<1300){const t=performance.now();update(STEP);ms+=performance.now()-t;steps++;maxP=Math.max(maxP,projs.length)}
+      out.presets.push({n,kills:window.__lastTest.kills,dmg:Math.round(window.__lastTest.dmg),updMs:+(ms/steps).toFixed(3),maxProj:maxP,summary:document.getElementById('summary').innerText.split(String.fromCharCode(10)).join(' / ')})}
+    // 壓力：400 怪、擊殺連環爆
+    sDen.value=400;syncS();loadPreset(PRESETS[7][1]);const L=[];let mp=0;
+    for(let i=0;i<600;i++){const t=performance.now();update(STEP);draw();cx.getImageData(0,0,1,1);L.push(performance.now()-t);mp=Math.max(mp,projs.length)}
+    L.sort((a,b)=>a-b);out.perf={median:+L[300].toFixed(2),p95:+L[570].toFixed(2),enemies:enemies.length,maxProjs:mp};
+    // 極限：硬塞 2500 顆投射物
+    const sp=compiled.spells[0];const L2=[];
+    for(let i=0;i<300;i++){while(projs.length<2500){const a=Math.random()*6.28;addProj({sp,k:99,dmg:0,elem:'fire',ep:1,r:5,hit:[],life:3,col:'#ff7a30',x:W/2,y:H/2,vx:Math.cos(a)*200,vy:Math.sin(a)*200,kind:'line',pierce:999})}
+      const t=performance.now();update(STEP);const t1=performance.now();draw();cx.getImageData(0,0,1,1);L2.push(performance.now()-t);(out.u=out.u||[]).push(t1-t)}
+    L2.sort((a,b)=>a-b);out.u.sort((a,b)=>a-b);out.perf2500={upd:+out.u[150].toFixed(2),median:+L2[150].toFixed(2),p95:+L2[285].toFixed(2),W,H};
+  }catch(e){errs.push(String(e.stack||e))}
+  out.errs=errs;document.body.setAttribute('data-result',JSON.stringify(out));document.title='DONE';
+}
+</script></body></html>
