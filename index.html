@@ -56,6 +56,8 @@ input[type=range]{flex:1}
   <div id="summary"></div>
   <h3>範例盤（看看順序和位置的差別）</h3>
   <div class="row" id="presets"></div><div class="row" id="presetsS" style="display:none"></div>
+  <h3>流派範例（每塊 5 個零件，用來比較 Build 多樣性）</h3>
+  <div class="row" id="archs"></div>
   <div class="row"><button id="btnClear">清空零件</button><button id="btnReroll">重抽盤面詞綴</button><button id="btnNoAff">盤面詞綴全拿掉</button></div>
   <h3>裝備（先只有數值）</h3>
   <label>區域等級 <input type="range" id="sLv" min="1" max="20" value="1"><span id="vLv"></span></label>
@@ -77,11 +79,11 @@ input[type=range]{flex:1}
 // ================= 零件定義 =================
 const PARTS={
   multi:{name:'多重',cat:'shape',k:.6,desc:'【改形】扇形射出 3 發，每發 60% 傷害。'},
-  split:{name:'分裂',cat:'shape',k:.45,desc:'【改形】向四周放出 4 發，每發 45% 傷害。放在第一個＝繞身體一圈。'},
-  chain:{name:'連鎖',cat:'shape',k:1.4,desc:'【改形】1 發，自動追蹤「另一隻」最近的怪，140% 傷害（單體所以比較痛）。'},
-  pierce:{name:'穿透',cat:'shape',k:.7,desc:'【改形】1 發直線穿過 3 隻怪，每穿一隻都會觸發下一階段，70% 傷害。'},
-  orbit:{name:'環繞',cat:'shape',k:.4,desc:'【改形】1 發繞著出發點轉 2.5 秒，碰到就打（40%），每 0.3 秒最多觸發一次下一階段。放第一個＝繞著角色轉。'},
-  blast:{name:'爆炸',cat:'shape',k:.8,desc:'【改形】原地範圍爆炸 80% 傷害，下一階段從爆炸中心放出。'},
+  split:{name:'分裂',cat:'shape',k:.38,desc:'【改形】向四周放出 4 發，每發 38% 傷害。放在第一個＝繞身體一圈。'},
+  chain:{name:'連鎖',cat:'shape',k:1.1,desc:'【改形】1 發，自動追蹤「另一隻」最近的怪，110% 傷害（單體所以比較痛）。'},
+  pierce:{name:'穿透',cat:'shape',k:1.6,desc:'【改形】1 發直線穿過 3 隻怪，每穿一隻都會觸發下一階段，160% 傷害。'},
+  orbit:{name:'環繞',cat:'shape',k:.45,desc:'【改形】〔近身：放第一個時，打中一隻回 0.2% 生命，每次施放最多 2%〕1 發繞著出發點轉 2.5 秒（半徑會一伸一縮，貼身的怪也打得到），碰到就打（45%），每 0.3 秒最多觸發一次下一階段。放第一個＝繞著角色轉。'},
+  blast:{name:'爆炸',cat:'shape',k:1.6,desc:'【改形】〔近身：放第一個時，打中一隻回 0.2% 生命，每次施放最多 2%〕原地範圍爆炸 160% 傷害，下一階段從爆炸中心放出。'},
   dmg:{name:'傷害',cat:'amp',desc:'【增幅】它「後面」所有階段傷害 +50%（多個是相加，不是相乘）。放越前面影響越多。'},
   count:{name:'數量',cat:'amp',desc:'【增幅】只給「緊接在後的下一個改形」發數 +1（爆炸則範圍 +25%）。'},
   size:{name:'範圍',cat:'amp',desc:'【增幅】它後面所有階段彈體、環繞半徑、爆炸範圍 +50%（相加）。'},
@@ -91,6 +93,8 @@ const PARTS={
   onkill:{name:'擊殺時',cat:'trig',desc:'【觸發】把它後面的零件拆成「另一招」：有怪被打死時，從屍體位置施放（冷卻 0.1 秒）。它前面的增幅會帶過去。'},
   timer:{name:'每秒',cat:'trig',desc:'【觸發】把它後面的零件拆成「另一招」：每 1 秒自動從角色朝最近的怪施放。它前面的增幅會帶過去。'},
 };
+// 調參用：網址 #...,k_pierce=1.6 可覆寫零件係數
+for(const m of location.hash.matchAll(/k_(\w+)=([0-9.]+)/g))if(PARTS[m[1]])PARTS[m[1]].k=+m[2];
 const CATCOL={shape:'#c8842e',amp:'#3f86c8',trig:'#9a55d0'};
 const ELEMCOL={phys:'#ffe0a0',fire:'#ff7a30',ice:'#80dcff',bolt:'#d0a8ff'};
 const ELEMNAME={phys:'物理',fire:'火',ice:'冰',bolt:'電'};
@@ -257,6 +261,16 @@ const PRESETS=[
   ['擊殺連環爆',[[1,2,'pierce',0],[2,2,'onkill',0],[3,2,'count',0],[4,2,'blast',1],[4,3,'split',2]]],
   ['彈幕爆量',[[1,2,'count',0],[2,2,'multi',0],[3,2,'split',0],[4,2,'split',1]]],
 ];
+// 流派基準盤：每塊都是 5 個零件、打法明顯不同，用來驗收「Build 多樣性」
+const archRow=parts=>parts.map((p,i)=>i<3?[i+1,2,p,0]:i===3?[4,2,p,1]:[4,3,p,2]);
+const ARCH=[
+  ['A 連鎖閃電',archRow(['dmg','bolt','chain','chain','chain'])],
+  ['B 扇形散射',archRow(['dmg','multi','split','count','split'])],
+  ['C 貫穿',archRow(['dmg','count','pierce','fire','pierce'])],
+  ['D 護身環',archRow(['ice','size','orbit','dmg','blast'])],
+  ['E 屍爆',archRow(['pierce','onkill','size','blast','split'])],
+  ['F 冰霜新星',archRow(['ice','size','blast','dmg','split'])],
+];
 function loadPreset(list){if(shapeMode)setShapeMode(false);pieces={};for(const r of board)for(const c of r){c.part=null;c.aff=null;c.pid=0}for(const [x,y,p,d] of list){board[y][x].part=p;board[y][x].dir=d}compile();drawBoard();resetField()}
 
 // ================= 戰場 =================
@@ -274,7 +288,7 @@ let test=null; // 固定場景測試
 let rngState=1;function srand(s){rngState=s>>>0||1}
 function srnd(){rngState^=rngState<<13;rngState>>>=0;rngState^=rngState>>>17;rngState^=rngState<<5;rngState>>>=0;return rngState/4294967296}
 const ETYPES=[{hp:60,r:11,spd:55,col:'#9a3a3a',hit:10},{hp:30,r:8,spd:105,col:'#b0722a',hit:6},{hp:320,r:19,spd:34,col:'#6a2c58',hit:24},{hp:45,r:10,spd:60,col:'#3f7a4a',hit:14},{hp:600,r:24,spd:28,col:'#b08a30',hit:30,elite:1}];
-let EDMG=+(location.hash.match(/ed=([0-9.]+)/)||[0,.6])[1];
+let EDMG=+(location.hash.match(/ed=([0-9.]+)/)||[0,1])[1];
 let eliteT=10,BAL_RATE=+(location.hash.match(/rate=([0-9.]+)/)||[0,5])[1];
 let level=1,inv=false,deaths=0,eprojs=[],hurtT=0,downT=0;
 function spawnEnemy(rand,force){
@@ -289,6 +303,7 @@ function rebuildHash(){hcols=Math.ceil((W+200)/HC);hrows=Math.ceil((H+200)/HC);c
   for(const e of enemies){if(e.dead)continue;const cx_=Math.min(hcols-1,Math.max(0,((e.x+100)/HC)|0)),cy_=Math.min(hrows-1,Math.max(0,((e.y+100)/HC)|0));buckets[cy_*hcols+cx_].push(e)}}
 function query(x,y,r,fn){const x0=Math.max(0,((x-r+100)/HC)|0),x1=Math.min(hcols-1,((x+r+100)/HC)|0),y0=Math.max(0,((y-r+100)/HC)|0),y1=Math.min(hrows-1,((y+r+100)/HC)|0);
   for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){const b=buckets[j*hcols+i];for(let k=0;k<b.length;k++)if(fn(b[k])===false)return}}
+function aimTarget(x,y){let best=null,bd=450*450;for(const e of enemies){if(e.dead||!(e.elite||e.type===3))continue;const d=(e.x-x)**2+(e.y-y)**2;if(d<bd){bd=d;best=e}}return best||nearest(x,y,1,null)[0]}
 function nearest(x,y,n,excl,maxR=99999){const L=[];for(const e of enemies){if(e.dead||e===excl)continue;const d=(e.x-x)**2+(e.y-y)**2;if(d>maxR*maxR)continue;L.push([d,e])}L.sort((a,b)=>a[0]-b[0]);return L.slice(0,n).map(a=>a[1])}
 
 const MAXP=3000;
@@ -296,7 +311,8 @@ function addProj(o){if(projs.length>=MAXP)return;projs.push(o)}
 function emit(sp,k,ox,oy,ang,excl,followPlayer){
   const st=sp.stages[k];if(!st)return;const m=st.mods,d=st.dbl?1:0,n=stageN(st);
   const dmg=stageDmg(st);
-  const base={sp,k,dmg,elem:m.elem,ep:m.ep,r:5*m.size,hit:excl?[excl.id]:[],life:1.3,col:ELEMCOL[m.elem]};
+  const mel=(k===0&&sp.trigger==='cast'&&(st.type==='blast'||st.type==='orbit'))?{heal:0}:null;
+  const base={sp,k,dmg,elem:m.elem,ep:m.ep,r:5*m.size,hit:excl?[excl.id]:[],life:1.3,col:ELEMCOL[m.elem],mel};
   const shoot=(a,extra)=>{const spd=extra&&extra.spd||520;addProj(Object.assign({x:ox,y:oy,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,kind:'line',pierce:0},base,{hit:base.hit.slice()},extra))};
   switch(st.type){
     case 'shot':case 'multi':{const sp_=st.type==='multi'?.24:.12;for(let i=0;i<n;i++)shoot(ang+(i-(n-1)/2)*sp_);break}
@@ -306,17 +322,24 @@ function emit(sp,k,ox,oy,ang,excl,followPlayer){
     case 'orbit':for(let i=0;i<n;i++){addProj(Object.assign({},base,{hit:[],kind:'orbit',cx:ox,cy:oy,follow:!!followPlayer,oa:ang+i*Math.PI*2/n,orad:70*m.size,x:ox,y:oy,life:2.5,cd:new Map(),nextT:0,r:7*m.size}))}break;
     case 'blast':{const R=70*m.size*(1+.25*m.count)*(d?1.3:1);rings.push({x:ox,y:oy,r:R,t:0,col:ELEMCOL[m.elem]});
       const hitList=[];query(ox,oy,R+20,e=>{if(!e.dead&&(e.x-ox)**2+(e.y-oy)**2<(R+e.r)**2)hitList.push(e)});
-      for(const e of hitList)damage(e,dmg,m.elem,m.ep);
+      for(const e of hitList)damage(e,dmg,m.elem,m.ep,mel);
       emit(sp,k+1,ox,oy,ang,null,false);break}
   }
 }
 function castSpell(sp,ox,oy,ang,excl,follow){emit(sp,0,ox,oy,ang,excl,follow)}
+// 演算用的走位：近身流派會靠近怪，遠程流派被貼身時往後退。範圍看主招第一段。
+function effRange(){const st=compiled.spells[0].stages[0],m=st.mods;
+  if(st.type==='blast')return 70*m.size*(1+.25*m.count)*.8;if(st.type==='orbit')return 70*m.size+10;return 420}
+function botMove(dt){const t=aimTarget(player.x,player.y);if(!t)return;const R_=effRange();
+  const dx=t.x-player.x,dy=t.y-player.y,d=Math.hypot(dx,dy)||1;let mv=0;
+  if(R_<200){if(d>R_*.6)mv=1}else{if(d<140)mv=-1;else if(d>R_)mv=1}
+  if(mv){player.x=Math.max(15,Math.min(W-15,player.x+dx/d*240*dt*mv));player.y=Math.max(15,Math.min(H-15,player.y+dy/d*240*dt*mv))}}
 function enrage(e){return e.elite?1:Math.min(3,1+Math.max(0,e.age-8)*.1)}
 function armorDR(h){return PS.armor>0?Math.min(.75,PS.armor/(PS.armor+10*h)):0}
 function hurt(h){if(inv||test&&test.inv||downT>0)return;const t=h*(1-armorDR(h));player.hp-=t;hurtT=.12;if(bal)bal.taken+=t;
   if(player.hp<=0){player.hp=0;deaths++;if(bal){bal.dead=true;return}downT=1.2;
     for(const e of enemies){if((e.x-player.x)**2+(e.y-player.y)**2<220*220)e.dead=true}eprojs=[]}}
-function damage(e,d,elem,ep){if(e.dead)return;if(e.shockT>0)d*=1+e.shockA;e.hp-=d;e.flash=.08;dmgB[bIdx]+=d;if(test)testDmg+=d;
+function damage(e,d,elem,ep,melee){if(e.dead)return;if(melee&&melee.heal<.02&&player.hp>0&&downT<=0){melee.heal+=.002;player.hp=Math.min(PS.life,player.hp+PS.life*.002)}if(e.shockT>0)d*=1+e.shockA;e.hp-=d;e.flash=.08;dmgB[bIdx]+=d;if(test)testDmg+=d;
   if(elem==='fire'){e.ignT=3;e.ignD=Math.max(e.ignD,d*ep/3)}else if(elem==='ice'){e.slowT=2*ep}else if(elem==='bolt'){e.shockT=3;e.shockA=.4*ep}
   if(parts.length<2500)for(let i=0;i<2;i++){const a=Math.random()*6.28,s=60+Math.random()*120;parts.push({x:e.x,y:e.y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:.25,col:ELEMCOL[elem]})}
   if(e.hp<=0)kill(e)}
@@ -329,12 +352,12 @@ function update(dt){
   time+=dt;
   if(test){test.t+=dt;if(test.t>=20){finishTest();}}
   // 玩家
-  if(bal)bal.t+=dt;
+  if(bal){bal.t+=dt;botMove(dt)}
   if(!test&&!bal){let mx=(keys.KeyD?1:0)-(keys.KeyA?1:0),my=(keys.KeyS?1:0)-(keys.KeyW?1:0);if(joy.on&&(joy.dx||joy.dy)){mx=joy.dx;my=joy.dy}const l=Math.max(1,Math.hypot(mx,my));player.x=Math.max(15,Math.min(W-15,player.x+mx/l*240*dt));player.y=Math.max(15,Math.min(H-15,player.y+my/l*240*dt))}
   // 生怪
   const alive=enemies.length;const rand=(test||bal)?srnd:Math.random;
-  if(bal){bal.acc+=BAL_RATE*dt;while(bal.acc>=1&&alive<250){bal.acc--;spawnEnemy(rand)}
-    if(bal.t>=bal.nextE){bal.nextE+=10;spawnEnemy(rand,4)}}
+  if(bal){const fr=bal.mode==='flow'?BAL_RATE:bal.mode==='elite'?.5:0;bal.acc+=fr*dt;while(bal.acc>=1&&alive<250){bal.acc--;spawnEnemy(rand)}
+    if(bal.mode==='flow'&&bal.t>=bal.nextE){bal.nextE+=10;spawnEnemy(rand,4)}}
   else{let want=Math.min(density-alive,Math.ceil(60*dt));for(let i=0;i<want;i++)spawnEnemy(rand);
     if(!test){eliteT-=dt;if(eliteT<=0){eliteT=15;spawnEnemy(rand,4)}}}
   rebuildHash();
@@ -346,7 +369,7 @@ function update(dt){
     const dx=player.x-e.x,dy=player.y-e.y,dl=Math.hypot(dx,dy)||1;const s=e.spd*(e.slowT>0?.5:1);
     const onScreen=e.x>0&&e.y>0&&e.x<W&&e.y<H;
     if(e.type===3){ // 射手：保持距離，定時開槍
-      if(dl>260){e.x+=dx/dl*s*dt;e.y+=dy/dl*s*dt}else if(dl<200){e.x-=dx/dl*s*.6*dt;e.y-=dy/dl*s*.6*dt}
+      if(dl>260){e.x+=dx/dl*s*dt;e.y+=dy/dl*s*dt}else if(dl<200){e.x=Math.max(20,Math.min(W-20,e.x-dx/dl*s*.6*dt));e.y=Math.max(20,Math.min(H-20,e.y-dy/dl*s*.6*dt))}
       if(onScreen){e.fireT-=dt*(e.slowT>0?.5:1);if(e.fireT<=0){e.fireT=2.6;eprojs.push({x:e.x,y:e.y,vx:dx/dl*210,vy:dy/dl*210,hit:e.hit*enrage(e),life:4})}}
     }else{
       if(e.elite&&onScreen){e.fireT-=dt*(e.slowT>0?.5:1);if(e.fireT<=0){e.fireT=2;const a=Math.atan2(dy,dx);for(const o of[-.12,0,.12])eprojs.push({x:e.x,y:e.y,vx:Math.cos(a+o)*240,vy:Math.sin(a+o)*240,hit:16*EDMG*lvScaleDmg(level),life:4,big:1})}}
@@ -364,14 +387,14 @@ function update(dt){
   // 主招
   const main=compiled.spells[0];
   if(time>=nextCast){let a=null;
-    if(mouse.in&&!test&&!bal)a=Math.atan2(mouse.y-player.y,mouse.x-player.x);else{const t=nearest(player.x,player.y,1,null)[0];if(t)a=Math.atan2(t.y-player.y,t.x-player.x)}
+    if(mouse.in&&!test&&!bal)a=Math.atan2(mouse.y-player.y,mouse.x-player.x);else{const t=aimTarget(player.x,player.y);if(t)a=Math.atan2(t.y-player.y,t.x-player.x)}
     if(a!==null){castSpell(main,player.x,player.y,a,null,true);nextCast=time+compiled.castInt}}
-  for(const sp of compiled.spells){if(sp.trigger!=='timer')continue;const per=(sp.dbl?.5:1)/(1+PS.spd);if(time-sp.last>=per){const t=nearest(player.x,player.y,1,null)[0];if(t){sp.last=time;castSpell(sp,player.x,player.y,Math.atan2(t.y-player.y,t.x-player.x),null,true)}}}
+  for(const sp of compiled.spells){if(sp.trigger!=='timer')continue;const per=(sp.dbl?.5:1)/(1+PS.spd);if(time-sp.last>=per){const t=aimTarget(player.x,player.y);if(t){sp.last=time;castSpell(sp,player.x,player.y,Math.atan2(t.y-player.y,t.x-player.x),null,true)}}}
   // 投射物
   for(let i=0;i<projs.length;i++){const p=projs[i];if(p.dead)continue;p.life-=dt;if(p.hx===undefined){p.hx=[p.x,p.x,p.x,p.x];p.hy=[p.y,p.y,p.y,p.y]}p.hx.push(p.x);p.hy.push(p.y);p.tx=p.hx.shift();p.ty=p.hy.shift();if(p.life<=0){p.dead=true;continue}
-    if(p.kind==='orbit'){if(p.follow){p.cx=player.x;p.cy=player.y}p.oa+=4*dt;p.x=p.cx+Math.cos(p.oa)*p.orad;p.y=p.cy+Math.sin(p.oa)*p.orad;
+    if(p.kind==='orbit'){if(p.follow){p.cx=player.x;p.cy=player.y}p.oa+=4*dt;const rr=p.orad*(.55+.45*Math.sin(p.oa*.75));p.x=p.cx+Math.cos(p.oa)*rr;p.y=p.cy+Math.sin(p.oa)*rr;
       query(p.x,p.y,p.r+25,e=>{if(e.dead)return;if((e.x-p.x)**2+(e.y-p.y)**2>(e.r+p.r)**2)return;const last=p.cd.get(e.id);if(last!==undefined&&time-last<.4)return;p.cd.set(e.id,time);
-        damage(e,p.dmg,p.elem,p.ep);if(time>=p.nextT&&p.sp.stages[p.k+1]){p.nextT=time+.3;emit(p.sp,p.k+1,e.x,e.y,p.oa+1.57,e,false)}});continue}
+        damage(e,p.dmg,p.elem,p.ep,p.mel);if(time>=p.nextT&&p.sp.stages[p.k+1]){p.nextT=time+.3;emit(p.sp,p.k+1,e.x,e.y,p.oa+1.57,e,false)}});continue}
     if(p.kind==='home'){if(p.target&&!p.target.dead){const a=Math.atan2(p.target.y-p.y,p.target.x-p.x),cur=Math.atan2(p.vy,p.vx);let da=a-cur;while(da>Math.PI)da-=6.283;while(da<-Math.PI)da+=6.283;const na=cur+Math.max(-9*dt,Math.min(9*dt,da));p.vx=Math.cos(na)*600;p.vy=Math.sin(na)*600}}
     p.x+=p.vx*dt;p.y+=p.vy*dt;
     if(p.x<-60||p.y<-60||p.x>W+60||p.y>H+60){p.dead=true;continue}
@@ -475,14 +498,29 @@ function renderGear(){const el=document.getElementById('gear');if(!el)return;
 // ================= 平衡演算 =================
 // 分數＝R*：這套配比「最高能撐住每秒湧入幾隻怪」。過關＝活滿 BAL_T 秒，而且場上存活的怪不超過 40 隻（被淹沒也算失敗）。
 // 每個種子用二分搜尋找出 R*，多個種子取中位數。盤面的基礎輸出只會整體放大縮小 R*，不該改變最佳配比落在哪裡。
-const BAL_T=45,BAL_OVER=40;
+const BAL_T=45,BAL_OVER=25,BAL_NEAR=260; // 被淹沒＝角色周圍 260 內超過 25 隻（還在路上的怪不算）
+const BAL_W=1000,BAL_H=700; // 演算戰場固定大小，結果才不會隨螢幕改變
 function balRun(split,rate,seed){
-  const keep=gear;setGear(makeGear(split,level));
+  const keep=gear,kW=W,kH=H;W=BAL_W;H=BAL_H;setGear(makeGear(split,level));
   resetField();srand(seed);kills=0;time=0;nextCast=0;compiled.spells.forEach(s=>s.last=-9);BAL_RATE=rate;
-  bal={t:0,dead:false,taken:0,acc:0,nextE:5};let steps=0,over=false;
-  while(!bal.dead&&bal.t<BAL_T&&steps<BAL_T*61){update(STEP);steps++;if(enemies.length>BAL_OVER){over=true;break}}
-  const ok=!bal.dead&&!over;bal=null;setGear(keep);resetField();kills=0;return ok}
-function rStar(split,seed,iters=6){let lo=0,hi=12;for(let i=0;i<iters;i++){const m=(lo+hi)/2;if(balRun(split,m,seed))lo=m;else hi=m}return (lo+hi)/2}
+  bal={mode:'flow',t:0,dead:false,taken:0,acc:0,nextE:5};let steps=0,over=false;
+  while(!bal.dead&&bal.t<BAL_T&&steps<BAL_T*61){update(STEP);steps++;if(steps%10===0){let n=0;for(const e of enemies)if((e.x-player.x)**2+(e.y-player.y)**2<BAL_NEAR*BAL_NEAR)n++;if(n>BAL_OVER){over=true;break}}}
+  const ok=!bal.dead&&!over;bal=null;W=kW;H=kH;setGear(keep);resetField();kills=0;return ok}
+// 其他情境：回傳完成秒數（越短越好），倒下或超過 60 秒算 90 秒
+function balScene(mode,seed,split=.5){
+  const keep=gear,kW=W,kH=H;W=BAL_W;H=BAL_H;setGear(makeGear(split,level));
+  resetField();srand(seed);kills=0;time=0;nextCast=0;compiled.spells.forEach(s=>s.last=-9);
+  bal={mode,t:0,dead:false,taken:0,acc:0,nextE:1e9};let target=null;
+  if(mode==='elite'){spawnEnemy(srnd,4);target=enemies[0];target.hp=target.max=target.max*3;const a=srnd()*6.28;target.x=player.x+Math.cos(a)*380;target.y=player.y+Math.sin(a)*280}
+  if(mode==='ring'){for(let i=0;i<30;i++){spawnEnemy(srnd,0);const e=enemies[enemies.length-1],a=i/30*6.283+srnd()*.2,r=150+srnd()*60;e.x=player.x+Math.cos(a)*r;e.y=player.y+Math.sin(a)*r}}
+  if(mode==='shoot'){for(let i=0;i<12;i++){spawnEnemy(srnd,3);const e=enemies[enemies.length-1],a=srnd()*6.283,r=300+srnd()*150;e.x=Math.max(20,Math.min(W-20,player.x+Math.cos(a)*r));e.y=Math.max(20,Math.min(H-20,player.y+Math.sin(a)*r))}}
+  let steps=0;while(!bal.dead&&bal.t<60&&steps<3700){update(STEP);steps++;if(mode==='elite'?target.dead:enemies.length===0)break}
+  const done=!bal.dead&&bal.t<60,t=done?bal.t:90;bal=null;W=kW;H=kH;setGear(keep);resetField();kills=0;return t}
+const SCENES=['flow','elite','ring','shoot'],SCENE_NAME={flow:'湧怪',elite:'精英戰',ring:'包圍',shoot:'射手群'};
+function sceneScore(mode,seeds,split=.5){ // 分數越高越好
+  if(mode==='flow')return median(seeds.map(sd=>rStar(split,sd,7)));
+  return 1/median(seeds.map(sd=>balScene(mode,sd,split)))}
+function rStar(split,seed,iters=6){let lo=0,hi=16;for(let i=0;i<iters;i++){const m=(lo+hi)/2;if(balRun(split,m,seed))lo=m;else hi=m}return (lo+hi)/2}
 function median(a){const b=a.slice().sort((x,y)=>x-y);const n=b.length;return n%2?b[n>>1]:(b[n/2-1]+b[n/2])/2}
 function runBalance(done){ // 頁面按鈕版：6 個配比 × 2 個種子（求快）
   const out=document.getElementById('balOut');const splits=[0,.2,.4,.6,.8,1],seeds=[11,22];const res=[];let i=0;paused=true;
@@ -493,7 +531,7 @@ function renderBal(res){
   const best=Math.max(...res.map(r=>r.r));
   document.getElementById('balOut').innerHTML=`<div style="color:#bbb">區域等級 ${level}、本級裝備、目前的盤：最高能撐住「每秒湧入幾隻怪」</div>`+res.map(r=>{const w=Math.round(r.r/best*100);
     return `<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="width:62px">輸出 ${Math.round(r.split*100)}%</span><span style="flex:1;background:#221f2b;height:14px;border-radius:3px;overflow:hidden"><span style="display:block;height:100%;width:${w}%;background:${r.r===best?'#ffd27a':'#6a5a8a'}"></span></span><span style="width:90px;text-align:right">每秒 ${r.r.toFixed(1)} 隻</span></div>`}).join('')+
-    `<div class="tip">過關＝活滿 45 秒，而且場上的怪沒超過 40 隻。金色＝最佳配比。兩端（0%、100%）都應該明顯比中間差。</div>`;
+    `<div class="tip">過關＝活滿 45 秒，而且身邊（260 內）的怪沒超過 25 隻。金色＝最佳配比。兩端（0%、100%）都應該明顯比中間差。</div>`;
   window.__bal=res}
 // ================= 輸入 =================
 addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){paused=!paused;document.getElementById('pauseTag').style.display=paused?'block':'none';e.preventDefault()}});
@@ -537,6 +575,7 @@ function loadPresetS(list){emptyBoard();pieces={};pidN=1;
   for(const it of list){if(it[0]==='S'){const[,part,d,x,y]=it;board[y][x].part=part;board[y][x].dir=d}else{const[,part,sh,x,y,o]=it;if(o==='auto')placePiece(part,sh,x,y);else{const O=orients(sh)[o];const pid=pidN++;const cells=O.map(([dx,dy])=>[x+dx,y+dy]);pieces[pid]={part,shape:sh,cells,o};for(const[a,b]of cells){board[b][a].part=part;board[b][a].pid=pid}}}}
   compile();drawBoard();resetField()}
 const preS=document.getElementById('presetsS');for(const [n,l] of PRESETS_S){const b=document.createElement('button');b.textContent=n;b.onclick=()=>loadPresetS(l);preS.appendChild(b)}
+const archEl=document.getElementById('archs');for(const [n,l] of ARCH){const b=document.createElement('button');b.textContent=n;b.onclick=()=>loadPreset(l);archEl.appendChild(b)}
 const pre=document.getElementById('presets');for(const [n,l] of PRESETS){const b=document.createElement('button');b.textContent=n;b.onclick=()=>loadPreset(l);pre.appendChild(b)}
 
 // ================= 啟動 =================
@@ -546,18 +585,23 @@ function loadPresetSilent(list){for(const [x,y,p,d] of list){board[y][x].part=p;
 try{const sb=JSON.parse(localStorage.getItem('jintu_boardS')||'null');if(sb&&sb.board)boards.S=sb}catch(_){}
 buildPalette();syncS();syncG();setGear(makeGear(.5,1));resize();compile();drawBoard();resetField();
 try{if(localStorage.getItem('jintu_mode')==='S'&&!location.hash)setShapeMode(true)}catch(_){}
-if(location.hash==='#selftest')selftest();else if(location.hash.startsWith('#bal'))balTest();else{requestAnimationFrame(frame);if(location.hash==='#stress')stress()}
+if(location.hash==='#selftest')selftest();else if(location.hash.startsWith('#bal'))balTest();else if(location.hash.startsWith('#div'))divTest();else{requestAnimationFrame(frame);if(location.hash==='#stress')stress()}
 function stress(){ // 真實視窗實測：400 怪＋補滿 2500 顆投射物，量 5 秒的幀間隔
   sDen.value=400;syncS();loadPreset(PRESETS[7][1]);const iv=[];let last=0,t0=0;
   function fill(){const sp=compiled.spells[0];while(projs.length<2500){const a=Math.random()*6.28;addProj({sp,k:99,dmg:0,elem:['fire','ice','bolt','phys'][projs.length%4],ep:1,r:5,hit:[],life:3,col:ELEMCOL[['fire','ice','bolt','phys'][projs.length%4]],x:Math.random()*W,y:Math.random()*H,vx:Math.cos(a)*150,vy:Math.sin(a)*150,kind:'line',pierce:999})}}
   function tick(now){fill();if(!t0)t0=now;if(last)iv.push(now-last);last=now;
     if(now-t0<6000)requestAnimationFrame(tick);else{const L=iv.slice(30).sort((a,b)=>a-b);fetch('/r?'+encodeURIComponent(JSON.stringify({median:L[L.length>>1].toFixed(2),p95:L[(L.length*.95)|0].toFixed(2),p99:L[(L.length*.99)|0].toFixed(2),frames:L.length,W,H})))}}
   setTimeout(()=>requestAnimationFrame(tick),1000)}
+function divTest(){const h=location.hash,ai=+(h.match(/a=(\d)/)||[0,0])[1],ns=+(h.match(/seeds=(\d+)/)||[0,5])[1];
+  const seeds=[...Array(ns)].map((_,k)=>101+k*37),out={name:ARCH[ai][0],sc:{},errs:[]};
+  try{loadPreset(ARCH[ai][1]);const sp=+(h.match(/split=([0-9.]+)/)||[0,.5])[1];for(const m of SCENES)out.sc[m]=sceneScore(m,seeds,sp)}catch(e){out.errs.push(String(e.stack||e))}
+  document.body.setAttribute('data-result',JSON.stringify(out));document.title='DONE'}
 function balTest(){
   const h=location.hash,num=(k,d)=>+(h.match(new RegExp(k+'=([0-9.]+)'))||[0,d])[1];
-  const pi=num('p',0),ns=num('seeds',5),L=num('lv',1),sp=h.includes('fine')?[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]:[0,.2,.4,.5,.6,.8,1];
-  const out={preset:PRESETS[pi][0],L,rows:[],errs:[]};
-  try{loadPreset(PRESETS[pi][1]);sLv.value=L;syncG();
+  const pi=num('p',0),ns=num('seeds',5),L=num('lv',1),sp=h.includes('only50')?[.5]:h.includes('fine')?[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]:[0,.2,.4,.5,.6,.8,1];
+  const ai=h.match(/a=(\d)/),src=ai?ARCH[+ai[1]]:PRESETS[pi];
+  const out={preset:src[0],L,rows:[],errs:[]};
+  try{loadPreset(src[1]);sLv.value=L;syncG();
     for(const x of sp){const rs=[];for(let k=0;k<ns;k++)rs.push(rStar(x,101+k*37,7));out.rows.push({split:x,med:median(rs),all:rs.map(v=>+v.toFixed(2))})}}catch(e){out.errs.push(String(e.stack||e))}
   document.body.setAttribute('data-result',JSON.stringify(out));document.title='DONE'}
 function selftest(){ // 無頭自測：每個範例盤跑 20 秒固定場景＋量效能
